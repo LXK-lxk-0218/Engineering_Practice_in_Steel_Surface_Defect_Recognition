@@ -1,0 +1,23 @@
+{
+  // 本项目固定使用本机 Python 3.13.5，与 scripts\py.cmd 里写死的是同一个解释器。
+  // 装库、跑脚本请优先用 .\scripts\py.cmd；这里的设置只是让 VS Code 的
+  // Run / Debug / 智能提示也对齐到 3.13.5，避免被自动选成 3.11 或 3.14。
+  "python.defaultInterpreterPath": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+
+  // Pylance 静态分析：让 from steel.common.paths import ROOT 不标红。
+  // 它只影响编辑器提示，不影响运行；运行时靠下面的 PYTHONPATH。
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/src"
+  ],
+
+  // 集成终端的环境变量：等价于 scripts\py.cmd 注入的 PYTHONPATH。
+  // 这样在终端里敲 python check_env.py 也能 import steel。
+  "terminal.integrated.env.windows": {
+    "PYTHONPATH": "${workspaceFolder}/src",
+    "PYTHONIOENCODING": "utf-8"
+  },
+
+  // 中文输出 / 源码统一 UTF-8
+  "files.encoding": "utf8",
+  "files.eol": "\n"
+}

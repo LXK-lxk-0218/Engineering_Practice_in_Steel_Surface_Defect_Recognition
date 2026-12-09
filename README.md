@@ -1,7 +1,7 @@
 # steel-defect · 钢材表面缺陷识别（工程化版）
 
 东北大学 NEU-CLS 钢材表面缺陷数据集的图像分类工程实践。
-章节顺序参照讲义《钢材表面缺陷识别工程实战》，但环境方案按本项目约定调整（见 [与讲义的差异](#6-与讲义的差异)）。
+章节顺序参照讲义《钢材表面缺陷识别工程实战》，但环境方案按本项目约定调整（见 [与讲义的差异](#7-与讲义的差异)）。
 
 ---
 
@@ -12,13 +12,13 @@
 | 来源 | NEU-CLS（东北大学热轧钢带表面缺陷数据集） |
 | 规模 | 6 类，每类 300 张，共 **1800** 张 |
 | 规格 | **200×200×1** 单通道灰度 BMP（`PIL` 模式 `L`） |
-| 位置 | `data/NEU-CLS/`（已就位，1800 张 bmp + 1 个 `Thumbs.db`，共 75.2 MB） |
+| 位置 | `data/raw/NEU-CLS/`（已就位，1800 张 bmp + 1 个 `Thumbs.db`，共 75.2 MB） |
 | Git | **不进 Git**（`.gitignore` 已排除 `data/`），换机需重新拷贝 |
 
 实际目录是**扁平结构 + 文件名前缀**，不是按类别分子目录：
 
 ```
-data/NEU-CLS/
+data/raw/NEU-CLS/
 ├─ Cr_1.bmp … Cr_300.bmp      龟裂
 ├─ In_1.bmp … In_300.bmp      夹杂
 ├─ Pa_1.bmp … Pa_300.bmp      斑块
@@ -41,6 +41,9 @@ data/NEU-CLS/
 
 > 因为「扁平 + 前缀」而不是「一类别一子目录」，`torchvision.datasets.ImageFolder` 在这里**直接用不了**，
 > 必须自己按 `文件名.split("_")[0]` 建「路径 → 编号」索引。
+
+**原始数据只读**：`data/raw/` 里的东西永远不改、不删、不往里写；清洗和划分的结果写到
+`data/processed/`。`Thumbs.db` 不用手工删——读数据的代码跳过它并在日志里说一声即可。
 
 ---
 
@@ -67,14 +70,55 @@ data/NEU-CLS/
 - `.cmd` 文件必须是纯 ASCII：`cmd.exe` 按 OEM 代码页（本机 936）读取批处理文件，
   UTF-8 中文注释会被误解码甚至被当成命令执行。中文说明一律写在 `.ps1` / `.md` / `.py` 里。
 - `py.cmd` 运行时会临时把控制台代码页切成 65001（UTF-8），跑完再还原成原来的 936——
-  否则 `check_env.py` 输出的中文在 cmd 窗口里是乱码。这是控制台级别的开关，只在该进程期间生效。
+  否则中文输出在 cmd 窗口里是乱码。同时设置 `PYTHONIOENCODING=utf-8`，让重定向/管道输出
+  （`> file.txt`）也是 UTF-8，而不是 Python 默认的 locale 编码（cp936）。
 - 要换解释器：**只改 `scripts\py.cmd` 里的 `PY` 那一行**。
 
-### 环境体检
+### 让 `steel` 可以直接 import
+
+讲义靠 `uv add` 把 `src/steel` **以可编辑方式装进 `.venv`**，所以在哪都能 `import steel`。
+本项目不建 `.venv`，等价做法是：`py.cmd` 启动时把 `<项目根>\src` 注入 `PYTHONPATH`。
+所以下面两种写法在任何目录下都能工作，不需要手动设环境变量、也没有往全局解释器里装任何东西：
 
 ```powershell
-.\scripts\py.cmd scripts\check_env.py
+.\scripts\py.cmd -c "import steel; print(steel.__version__)"
+.\scripts\py.cmd -m steel.common.paths
 ```
+
+### 在 VS Code 里也对齐 3.13.5
+
+VS Code 的「Run Python File」走的是它自己选中的解释器，**不会经过 `py.cmd`**。本机装了 3.11 / 3.13 / 3.14
+三个 Python，Python 扩展默认会挑最新的 3.14.7，于是会出现「九个库全 ×、`steel` 也没装上」的假故障。
+
+项目里已放好工作区配置，打开文件夹即生效：
+
+| 文件 | 作用 |
+|---|---|
+| `.vscode/settings.json` | `python.defaultInterpreterPath` 指向 Python313；`python.analysis.extraPaths` 含 `src`（Pylance 不标红）；终端环境注入 `PYTHONPATH`、`PYTHONIOENCODING` |
+| `.vscode/launch.json` | 5 条 F5 调试配置（两个 check_env + 三个 `-m steel.common.*`），每条都显式写死 3.13.5 与 `PYTHONPATH`，不依赖当前选中的解释器 |
+
+`python.defaultInterpreterPath` 只在「该工作区还没选过解释器」时生效。**已经选过 3.14 的话，手动切一次**：
+
+```
+Ctrl+Shift+P → Python: Select Interpreter → 选 C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe
+```
+
+切完状态栏应显示 `Python 3.13.5`。之后「Run Python File」与 F5 都会用 3.13.5，
+`import steel` 也正常（终端环境里的 `PYTHONPATH` 由 settings.json 提供）。
+
+### 环境体检（两个入口，分工不同）
+
+| 入口 | 查什么 | 输出 |
+|---|---|---|
+| `check_env.py`（**项目根目录**） | 讲义版：Python 版本、`src` 是否在 `sys.path`、九个库的版本、`steel` 是否从 `src/steel` 导入 | 逐行 `√` / `×`，末行 `全部就绪 √` |
+| `scripts\check_env.py` | 工程版：torch 是不是 GPU 版、CUDA 能不能用、解释器对不对 | **退出码 0~5**，可被训练脚本和 CI 判断 |
+
+```powershell
+.\scripts\py.cmd check_env.py            # 讲义版：库清单 + steel 来源
+.\scripts\py.cmd scripts\check_env.py    # 工程版：GPU/CUDA + 退出码
+```
+
+工程版退出码：
 
 | 退出码 | 含义 | 怎么修 |
 |---|---|---|
@@ -149,62 +193,121 @@ powershell -ExecutionPolicy Bypass -File scripts\install_gpu_torch.ps1  # 升级
 
 ```
 Engineering_Practice_in_Steel_Surface_Defect_Recognition/
-├─ .git/                Git 仓库
-├─ .gitignore           告诉 Git 哪些文件不要管
-├─ .python-version      只有一行：3.13.5
-├─ README.md            项目说明（本文件）
-├─ pyproject.toml       项目声明书（依赖、构建、镜像）
-├─ requirements.txt     精确版本依赖清单（含 GPU 版 torch + CUDA 源）
-├─ data/                原始数据集，不进 Git
-│  └─ NEU-CLS/          1800 张 bmp + Thumbs.db
+├─ .git/                           Git 仓库
+├─ .gitignore
+├─ .python-version                 3.13.5
+├─ README.md                       项目说明（本文件）
+├─ pyproject.toml                  项目声明书（依赖、构建、镜像）
+├─ requirements.txt                精确版本依赖清单（含 GPU 版 torch + CUDA 源）
+├─ steel-defect.workspace          项目根目录标记（paths.py 靠它定位根，删了就找不到根）
+├─ check_env.py                    讲义版自检（库清单 + steel 来源），根目录的“开关”
+├─ data/                           原始数据集，不进 Git
+│  ├─ raw/NEU-CLS/                 1800 张 bmp + Thumbs.db（只读）
+│  └─ processed/                   划分结果、统计量（可随时删掉重新生成）
+├─ runs/                           每次训练/评估/预测一个子目录（不进 Git）
+├─ logs/                           日志文件（不进 Git）
 ├─ scripts/
-│  ├─ py.cmd            统一解释器入口（全项目唯一写死路径的地方）
-│  ├─ py.ps1            同上，PowerShell 版（转发给 py.cmd）
-│  ├─ check_env.py      环境体检（退出码 0~5，见第 2 节）
-│  └─ install_gpu_torch.ps1  升级 GPU 版 torch 并自检
+│  ├─ py.cmd                       统一解释器入口 + 注入 PYTHONPATH（唯一写死路径的地方）
+│  ├─ py.ps1                       同上，PowerShell 版（转发给 py.cmd）
+│  ├─ check_env.py                 工程版体检（GPU/CUDA，退出码 0~5，见第 2 节）
+│  └─ install_gpu_torch.ps1        升级 GPU 版 torch 并自检
 └─ src/
-   └─ steel/            项目包，全项目统一 from steel.xxx import …
-      └─ __init__.py
+   └─ steel/                       项目包（零件），全项目统一 from steel.xxx import …
+      ├─ __init__.py               __version__ = "1.0.0"
+      └─ common/                   公共工具箱：路径、命名、日志
+         ├─ __init__.py
+         ├─ paths.py               所有路径的唯一来源
+         ├─ naming.py              运行编号 / 名字主干
+         └─ logger.py              彩色控制台 + 完整文件日志
 ```
 
 ---
 
-## 5. 使用
+## 5. 包结构：零件与开关
 
-因为不建虚拟环境、包在 `src/` 下，导入 `steel` 时把 `src` 加进 `PYTHONPATH`：
+讲义第 3 章的核心设计：把「零件」和「开关」分开。
+
+| 类型 | 放哪 | 职责 | 怎么运行 |
+|---|---|---|---|
+| **零件** | `src/steel/` 包里的模块 | 只被别人 `import`，每个只管一件事 | 文件底部有 `if __name__ == "__main__":` 自检，用 `-m` 跑 |
+| **开关** | 项目根目录的脚本（`check_env.py`，以后再写数据准备/训练脚本） | 读命令行参数、把零件组装起来 | `.\scripts\py.cmd xxx.py` |
+
+**为什么分**：课上那种「既能 import 又能直接跑」的脚本，读数据、训练、画图混在一起；想换个数据源要改训练脚本，想单独测一下划分逻辑得把整个训练跑一遍。分开以后，零件能被不同的开关反复使用，也能单独自检。
+
+`src/steel/` 按职责分子包，用到哪个建哪个（`models/`、`data/`、`engine/`、`infer/` 以后按需再加）。
+项目内一律写**绝对导入** `from steel.common.paths import ROOT`，不写相对导入。
+
+### common 工具箱（讲义第 3~4 章）
+
+| 模块 | 职责 | 关键内容 |
+|---|---|---|
+| `paths.py` | 所有路径的唯一来源 | `ROOT`、`DATA_DIR`、`RAW_DIR`、`NEU_RAW_DIR`、`PROCESSED_DIR`、`RUNS_DIR`、`LOGGING_DIR`；`ensure_dirs()`、`rel()` |
+| `naming.py` | 给每次运行起名字 | `new_run_id()` → `20261209-171936`；`run_stem()` → `train-20261209-171936-neu-cls-steelnet` |
+| `logger.py` | 日志系统 | `get_logger()`：控制台彩色（colorlog）+ 文件完整格式（含 `logger名`、`文件名:行号`、`函数名`），日志与 `runs/` 产物**同名** |
 
 ```powershell
-# 在项目根目录
-$env:PYTHONPATH = "$PWD\src"
-.\scripts\py.cmd -c "import steel; steel.main()"
+.\scripts\py.cmd -m steel.common.paths    # 项目根目录 + 各级路径（会建好 data/processed、runs、logs）
+.\scripts\py.cmd -m steel.common.naming   # 运行编号 / 名字主干
+.\scripts\py.cmd -m steel.common.logger   # 写一份 logs/log_test/*.log 并打印
 ```
 
-或在脚本开头插入路径：
+用 `-m`（按模块名运行）而不是 `python src\steel\common\paths.py`：`-m` 把模块当成「包里的模块」，
+导入链正确；直接跑文件会报 `attempted relative import with no known parent package`。
 
-```python
-import sys, pathlib
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-```
+### 项目根目录怎么定位
+
+`paths.py` 不写死路径，而是**往上找标记文件** `steel-defect.workspace`：
+
+| 顺序 | 规则 |
+|---|---|
+| 1 | 环境变量 `STEEL_ROOT` 指向的目录（若设置了，且里面有标记文件） |
+| 2 | 从 `paths.py` 所在文件夹往上找，第一个含标记文件的就是项目根 |
+| 3 | 从当前工作目录往上找 |
+| 4 | 都没有 → 抛 `FileNotFoundError`，并报出找过的位置 |
+
+所以「在哪个目录运行」「用 PyCharm 还是命令行」都不影响结果。标记文件刻意**不用** `pyproject.toml`
+——那是通用文件名，往上找最近的可能会悄悄找错层。**这个文件不能删、不能改名、不能挪进子文件夹。**
+`paths.py` 在 import 时不建任何文件夹，要建时显式调用 `ensure_dirs()`。
 
 ---
 
-## 6. 与讲义的差异
+## 6. 使用
+
+`scripts\py.cmd` 启动时已把 `<项目根>\src` 注入 `PYTHONPATH`（等价于讲义里 uv 把包「可编辑安装」进
+`.venv`），所以在任何目录下 `import steel` 与 `-m steel.xxx` 都能找到 `src/` 下这一份：
+
+```powershell
+.\scripts\py.cmd -c "import steel; print(steel.__version__)"
+.\scripts\py.cmd -m steel.common.paths
+```
+
+自己写的「开关」脚本里，直接用 `from steel.common.paths import ROOT` 即可。
+若在 IDE 里直接运行报 `ModuleNotFoundError: steel`，把 `src` 标成源代码根目录
+（PyCharm：右键 `src` → Mark Directory as → Sources Root），或改用 `py.cmd` 启动。
+
+---
+
+## 7. 与讲义的差异
 
 | 讲义做法 | 本项目做法 | 原因 |
 |---|---|---|
 | `uv init steel-defect --python 3.12` | 包结构照搬（`src/` 布局 + 包名 `steel`），但**不建 `.venv`** | 按你的要求不建虚拟环境，直接用本机 3.13.5 |
 | `uv add` 九个库，生成 `uv.lock` 与 `.venv` | 库已装在本机 3.13.5；`requirements.txt` 承担 `uv.lock` 的「精确版本」职责 | 同上；且 `uv.lock` 只对 uv 建的 venv 有意义 |
+| `uv run python -m steel.common.paths` | `.\scripts\py.cmd -m steel.common.paths` | 不建 venv；`py.cmd` 注入 `PYTHONPATH=<项目根>\src`，等价于 uv 的可编辑安装 |
+| 讲义第 8 章：`[tool.uv.sources]` + `pytorch-cu126` 装 GPU 版 torch | 不采用；改用 `requirements.txt` 的 `+cu132` 源 + 三道防护 | 没有 uv/.venv，`tool.uv.sources` 没有消费者；现有方案还多了退出码自检 |
+| `check_env.py` 一个文件放根目录 | 两个入口：根目录讲义版（九库 + `steel` 来源）+ `scripts/check_env.py`（GPU/CUDA + 退出码 0~5） | 讲义的「√/×」人眼可读，但训练脚本和 CI 需要机器可判定的退出码 |
 | `requires-python = ">=3.12"` | `">=3.13.5,<3.14"` | 解释器写死 3.13.5，同时挡掉本机默认的 3.14.7 |
-| 讲义示例环境是 torch 2.15.0 / numpy 2.5.5 / pillow 13.0.0 | 本机实际 torch 2.14.0 / numpy 2.5.3 / pillow 11.3.0，`dependencies` 与本机一致 | 声明即事实，否则 `check_env.py` 的校验没有意义 |
+| 讲义示例环境是 torch 2.15.0 / numpy 2.5.5 / pillow 13.0.0 | 本机实际 torch 2.14.0 / numpy 2.5.3 / pillow 11.3.0，`dependencies` 与本机一致 | 声明即事实，否则体检的校验没有意义 |
 | 删掉 `[project.scripts]` 两行 | 同样没有该段 | 与讲义一致 |
-| 数据「解压到 `data/`」 | 数据放在 `data/NEU-CLS/`（扁平 + 前缀） | 保留一层命名目录，便于以后换数据集 |
+| 数据解压到 `data/raw/`，用 `NEU_RAW_DIR = RAW_DIR / 'NEU-CLS'` | 完全一致：`data/raw/NEU-CLS/` | 与讲义一致 |
 
 ---
 
-## 7. 什么进 Git，什么不进
+## 8. 什么进 Git，什么不进
 
 判断标准：能不能从别的文件重新生成。
 
-- **进 Git**：`pyproject.toml`、`requirements.txt`、`code`、`README.md`、`.gitignore`、`.python-version`
-- **不进 Git**：`.venv`（本项目不建）、`data/`（原始数据 75 MB）、`runs/`、`logs/`（运行产物）、
+- **进 Git**：`pyproject.toml`、`requirements.txt`、`src/` 下的代码、根目录脚本（`check_env.py`）、
+  `README.md`、`.gitignore`、`.python-version`、**`steel-defect.workspace`**（根目录标记，删了就定位不到根）
+- **不进 Git**：`.venv`（本项目不建）、`data/`（原始数据 75 MB + 生成结果）、`runs/`、`logs/`、
   模型权重（`*.pth`、`*.pt`、`*.ckpt`、`*.onnx`、`*.safetensors`、`checkpoints/`）

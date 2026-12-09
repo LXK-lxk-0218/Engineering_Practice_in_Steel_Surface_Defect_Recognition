@@ -1,0 +1,72 @@
+{
+  // F5 调试配置：每条都显式指定 3.13.5 + PYTHONPATH=src，
+  // 不依赖 VS Code 当前选中的解释器（默认会选最新的 3.14，那就全错了）。
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "check_env（环境自检·讲义版）",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/check_env.py",
+      "python": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "check_env（GPU/CUDA 体检·工程版）",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/check_env.py",
+      "python": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "-m steel.common.paths（路径自检）",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "steel.common.paths",
+      "python": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "-m steel.common.naming（命名自检）",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "steel.common.naming",
+      "python": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    {
+      "name": "-m steel.common.logger（日志自检）",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "steel.common.logger",
+      "python": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  ]
+}
