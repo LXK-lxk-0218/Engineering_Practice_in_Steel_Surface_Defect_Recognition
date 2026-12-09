@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments（本项目不使用虚拟环境，直接跑本地 Python 3.13.5，这里只是兜底）
+.venv
+
+# ---- 以下是我们加的：运行时生成的东西，不进 Git ----
+data/
+runs/
+logs/
+.idea/

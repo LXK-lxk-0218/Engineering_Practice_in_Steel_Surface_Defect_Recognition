@@ -1,0 +1,59 @@
+# steel-defect · 钢材表面缺陷识别（工程化版）
+
+东北大学 NEU-CLS 钢材表面缺陷数据集的图像分类工程实践。
+
+## 数据集
+
+- 来源：`NEU-CLS.rar`（东北大学钢材表面缺陷图片）
+- 规模：6 类，每类 300 张，共 1800 张
+- 规格：200×200 灰度图
+- 类别目录：`crazing`（龟裂）、`inclusion`（夹杂）、`patches`（斑块）、
+  `pitted_surface`（麻点）、`rolled-in_scale`（轧制氧化皮）、`scratches`（划痕）
+- 放置方式：解压到 `data/`（原始数据体积大，不进 Git，需单独拷贝）
+
+## 环境
+
+- 解释器：本机 Python 3.13.5（**不创建虚拟环境**，`.python-version` 记录 3.13）
+- 已装 PyTorch 2.14.0+cu132（GPU / CUDA 13.2 可用）
+- 依赖库：torch、torchvision、numpy、pandas、pillow、scikit-learn、matplotlib、
+  opencv-python、colorlog —— 均已安装在本地 Python 3.13.5 中，
+  版本约束登记在 `pyproject.toml` 的 `dependencies` 里
+
+## 项目结构
+
+```
+Engineering_Practice_in_Steel_Surface_Defect_Recognition/
+├─ .git/                Git 仓库
+├─ .gitignore           告诉 Git 哪些文件不要管
+├─ .python-version      只有一行：3.13
+├─ README.md            项目说明
+├─ pyproject.toml       项目声明书（依赖、构建、镜像）
+├─ data/                原始数据集（不进 Git，单独拷贝解压）
+└─ src/
+   └─ steel/            项目包，全项目统一 from steel.xxx import …
+      └─ __init__.py
+```
+
+## 使用
+
+因为不建虚拟环境、包在 `src/` 下，导入 `steel` 时把 `src` 加进 `PYTHONPATH`：
+
+```powershell
+# 在项目根目录
+$env:PYTHONPATH = "$PWD\src"
+python -c "import steel; steel.main()"
+```
+
+或在脚本开头插入路径：
+
+```python
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+```
+
+## 什么进 Git，什么不进
+
+判断标准：能不能从别的文件重新生成。
+
+- 进 Git：`pyproject.toml`、代码、`README.md`、`.gitignore`、`.python-version`
+- 不进 Git：`.venv`（本项目不建）、`data/`（原始数据）、`runs/`、`logs/`（运行产物）
