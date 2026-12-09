@@ -1,0 +1,23 @@
+# 依赖清单（本项目 9 个直接依赖，版本取自本机 Python 3.13.5 已安装版本）
+#
+# 用法：python -m pip install -r requirements.txt
+#
+# ⚠️ torch / torchvision 装的是 GPU 版（+cu132），来自官方源；
+#    阿里镜像和 PyPI 上的 Windows torch 轮子是 CPU 版，装错就用不了 GPU。
+#    换机器重装时这两个必须单独走 GPU 源：
+#      python -m pip install --index-url https://download.pytorch.org/whl/cu132 ^
+#          torch==2.14.0+cu132 torchvision==0.29.2+cu132
+#    其余 7 个库用镜像正常安装即可。
+#
+# 说明：本机是全局共享环境（292 个包），所以这里只锁本项目直接依赖，
+#      不提供整机 pip freeze 快照。
+
+torch==2.14.0+cu132
+torchvision==0.29.2+cu132
+numpy==2.5.3
+pandas==3.0.6
+pillow==11.3.0
+scikit-learn==1.9.1
+matplotlib==3.11.2
+opencv-python==4.13.0.92
+colorlog==6.12.0

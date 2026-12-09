@@ -19,6 +19,22 @@
   opencv-python、colorlog —— 均已安装在本地 Python 3.13.5 中，
   版本约束登记在 `pyproject.toml` 的 `dependencies` 里
 
+## 依赖与镜像
+
+- `requirements.txt`：9 个依赖的精确版本（含 GPU 版 `+cu132`），用于换机复现：
+
+  ```powershell
+  python -m pip install -r requirements.txt
+  ```
+
+- pip 已配置阿里镜像（用户级 `%APPDATA%\pip\pip.ini`）：
+  `https://mirrors.aliyun.com/pypi/simple/`
+- ⚠️ 镜像上只有 **CPU 版** torch，重装 GPU 版必须单独指定官方源：
+
+  ```powershell
+  python -m pip install --index-url https://download.pytorch.org/whl/cu132 torch torchvision
+  ```
+
 ## 项目结构
 
 ```
@@ -28,6 +44,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 ├─ .python-version      只有一行：3.13
 ├─ README.md            项目说明
 ├─ pyproject.toml       项目声明书（依赖、构建、镜像）
+├─ requirements.txt     精确版本依赖清单（含 GPU 版 torch）
 ├─ data/                原始数据集（不进 Git，单独拷贝解压）
 └─ src/
    └─ steel/            项目包，全项目统一 from steel.xxx import …
@@ -55,5 +72,5 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 判断标准：能不能从别的文件重新生成。
 
-- 进 Git：`pyproject.toml`、代码、`README.md`、`.gitignore`、`.python-version`
+- 进 Git：`pyproject.toml`、`requirements.txt`、代码、`README.md`、`.gitignore`、`.python-version`
 - 不进 Git：`.venv`（本项目不建）、`data/`（原始数据）、`runs/`、`logs/`（运行产物）
