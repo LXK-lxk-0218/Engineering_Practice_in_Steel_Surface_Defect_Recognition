@@ -14,3 +14,11 @@ data/
 runs/
 logs/
 .idea/
+
+# 训练产物 / 模型权重：都能由代码 + 数据重新生成，一律不进 Git
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.safetensors
+checkpoints/

@@ -3,7 +3,14 @@
 #
 # 本项目的环境约定：
 #   不创建 .venv 虚拟环境，直接使用本机已装好的 Python 3.13.5（见 .python-version）；
+#   解释器路径只在 scripts/py.cmd 里写死一处，所有命令都走那一个入口；
 #   下面的 dependencies 只做版本登记与约束，实际库已安装在本地 Python 3.13.5 中。
+#
+# 与《钢材表面缺陷识别工程实战》讲义的差异（讲义走 uv add → .venv + uv.lock）：
+#   讲义：uv init → uv add 九个库 → 库装进 .venv → uv.lock 锁精确版本
+#   本项目：不建 .venv → 库直接装进本机 3.13.5 → requirements.txt 锁精确版本
+#   原因：按你的要求不建虚拟环境。dependencies 的版本下限与本机实际已装版本一致，
+#         所以本文件是“声明”，requirements.txt 才是“复现清单”。
 
 [project]
 name = "steel-defect"
@@ -13,7 +20,7 @@ readme = "README.md"
 authors = [
     { name = "LXK", email = "17670594+xikai_li@user.noreply.gitee.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.13.5,<3.14"
 dependencies = [
     "torch>=2.14.0",
     "torchvision>=0.29.2",
@@ -37,7 +44,9 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "steel"
 
-# 让 uv 从阿里镜像下载
+# 让 uv 从阿里镜像下载（只对 uv 生效）。
+# 注意：本项目不跑 uv install / uv add，pip 的镜像来自用户级 %APPDATA%\pip\pip.ini，
+#       这一段的实际作用是——万一将来用 uv，也能直接命中镜像。
 [[tool.uv.index]]
 name = "aliyun"
 url = "https://mirrors.aliyun.com/pypi/simple/"
