@@ -1,0 +1,13 @@
+# steel-defect.workspace —— 项目根目录标记
+#
+# 这个文件放在项目根目录，内容不重要，重要的是“它在哪里”：
+# src/steel/common/paths.py 会从自己所在的文件夹开始一层层往上找这个文件，
+# 找到它的那一层就是项目根目录（data/、runs/、logs/ 都建在这一层）。
+#
+# 为什么不用 pyproject.toml 当标记？
+#   pyproject.toml 是通用文件：uv workspace 里每个成员包都有一个，第三方包、
+#   以后单独打包的子模块也会有。“往上找最近的 pyproject.toml”可能悄悄找错层。
+#   这个文件名带着项目名，全世界只有本项目根目录有它，不会认错。
+#
+# 规矩：不要删除、不要改名、不要挪进子文件夹（包括 src/）。
+name = "steel-defect"
