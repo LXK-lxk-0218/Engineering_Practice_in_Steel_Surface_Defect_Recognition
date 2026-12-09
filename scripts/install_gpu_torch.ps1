@@ -1,4 +1,4 @@
-# 安装 / 升级 GPU 版 torch + torchvision，并立刻校验结果。
+﻿# 安装 / 升级 GPU 版 torch + torchvision，并立刻校验结果。
 #
 # 背景：阿里镜像和 PyPI 上的 Windows torch 轮子是 CPU 版，GPU 版（+cu132）只在官方源。
 #      pip 没有“按包指定索引”的能力，只能两个源一起看、谁版本高选谁，
@@ -7,13 +7,28 @@
 #
 # 用法（项目根目录）：
 #     powershell -ExecutionPolicy Bypass -File scripts\install_gpu_torch.ps1
-#     可选：-Python <解释器路径>，默认用本机 Python 3.13.5
+#     可选：-Python <解释器路径>；默认从 scripts\py.cmd 取，
+#           那里是全项目唯一写死解释器的地方，本文件不再存第二份路径。
 
 param(
-    [string]$Python = 'C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe'
+    [string]$Python = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ---- 解释器：统一向 py.cmd 要，避免路径重复维护 ----
+if (-not $Python) {
+    $launcher = Join-Path $PSScriptRoot 'py.cmd'
+    if (-not (Test-Path -LiteralPath $launcher)) {
+        Write-Host "找不到统一入口：$launcher" -ForegroundColor Red
+        exit 1
+    }
+    $Python = (& $launcher -c "import sys; print(sys.executable)" 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $Python -or -not (Test-Path -LiteralPath $Python)) {
+        Write-Host "无法从 scripts\py.cmd 取得解释器路径" -ForegroundColor Red
+        exit 1
+    }
+}
 
 $cudaIndex = 'https://download.pytorch.org/whl/cu132'
 $aliyun    = 'https://mirrors.aliyun.com/pypi/simple/'
