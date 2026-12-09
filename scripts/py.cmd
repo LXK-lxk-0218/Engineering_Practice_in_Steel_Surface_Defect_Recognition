@@ -10,7 +10,7 @@ rem
 rem  Usage (from the project root):
 rem      scripts\py.cmd scripts\check_env.py
 rem      scripts\py.cmd -m pip install -r requirements.txt
-rem      scripts\py.cmd -c "import steel; steel.main()"
+rem      scripts\py.cmd -m steel.common.paths
 rem
 rem  Why not bare "python":
 rem      on this machine PATH resolves "python" to 3.11.9 and the
@@ -31,9 +31,25 @@ if not exist "%PY%" (
     exit /b 9
 )
 
+rem Put <project>\src on PYTHONPATH. This is the stand-in for the handout's
+rem "editable install of steel into .venv": it lets
+rem     py.cmd -m steel.common.paths
+rem work from any directory, without a virtual environment and without
+rem pip-installing anything into the global interpreter.
+for %%i in ("%~dp0..") do set "ROOT=%%~fi"
+if defined PYTHONPATH (
+    set "PYTHONPATH=%ROOT%\src;%PYTHONPATH%"
+) else (
+    set "PYTHONPATH=%ROOT%\src"
+)
+
 rem check_env.py forces UTF-8 on stdout. In a CP936 cmd window that shows up
 rem as mojibake, so switch the console to UTF-8 for the child process and put
 rem the previous code page back afterwards (chcp is session-wide, not per-proc).
+rem PYTHONIOENCODING keeps redirected/piped output UTF-8 too: Python picks the
+rem locale encoding (cp936) for pipes, which would make log lines mojibake
+rem when saved with "> file.txt".
+set "PYTHONIOENCODING=utf-8"
 for /f "tokens=2 delims=:" %%a in ('chcp') do set "OLDCP=%%a"
 chcp 65001 >nul 2>&1
 
