@@ -222,9 +222,21 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
       │  ├─ perf.py                计时 / 分段占比表 / FPS / 显存峰值
       │  ├─ recorder.py            csv / json 落盘
       │  └─ run_dir.py             一次运行 = 名字 + 产物目录 + 日志
-      └─ models/                   网络结构（零件），一种网络一个文件
-         ├─ __init__.py
-         └─ registry.py            模型注册表（花名册），暂未注册具体网络
+      └─ models/                   网络结构（零件），一种网络一个文件，放进来自动登记
+         ├─ __init__.py            自动扫描本目录并 import，触发 @register_model
+         ├─ __main__.py            -m steel.models 的入口：打印花名册 + 前向自检 / --bench
+         ├─ registry.py            模型注册表（花名册）
+         ├─ _torchvision.py        预训练网络小工具（下划线开头 → 不被当模型扫描）
+         ├─ lenet.py               lenet5：输入 64×64 单通道
+         ├─ simple_cnn.py          simple_cnn：输入 200×200 单通道
+         ├─ steelnet.py            steelnet：4 块卷积 + BN + Dropout
+         ├─ alexnet.py             alexnet
+         ├─ vgg.py                 vgg11_bn / vgg16 / vgg16_bn
+         ├─ googlenet.py           googlenet
+         ├─ resnet.py              resnet18 / resnet34 / resnet50
+         ├─ densenet.py            densenet121
+         ├─ mobilenet.py           mobilenet_v2
+         └─ efficientnet.py        efficientnet_b0
 ```
 
 ---
@@ -272,7 +284,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 
 ```python
 # 模型文件里：登记时声明它要什么样的输入
-@register_model("resnet18", in_channels=3, input_size=224, norm="imagenet", lr=1e-4)
+@register_model("resnet18", in_channels=3, input_size=224, mean_std="imagenet", lr=1e-4)
 def build_resnet18(num_classes=6, pretrained=True, freeze=False):
     """一句话说明"""
     ...
@@ -283,17 +295,58 @@ model = build_model("resnet18", 6, freeze=True)
 
 | 能力 | 说明 |
 |---|---|
-| 登记的声明 | `in_channels`（1 灰度 / 3 彩色）、`input_size`、`norm`（`dataset` / `imagenet`）、`lr`、`batch_size` |
+| 登记的声明 | `in_channels`（1 灰度 / 3 彩色）、`input_size`、`mean_std`（`dataset` / `imagenet`；旧叫法 `norm` 同义，两个都收）、`lr`、`batch_size` |
+| 花名册 | `MODEL_REGISTRY`（字典：名字 → `ModelInfo`）、`MODEL_REGISTRY_NAMES`（名字集合，由 `register_model` 同步维护，可 `in` 快速判断） |
 | 登记时校验（写错启动就报） | 名字格式、通道只能 1/3、`norm` 只能两种、ImageNet 归一化必须 3 通道、尺寸 32~1024、`lr>0`、`batch_size≥1`、重名冲突、建模函数必须有 `num_classes` 参数 |
 | `build_model(name, num_classes, for_inference=False, **options)` | 可选参数来自建模函数签名（如 `pretrained`、`freeze`），写错参数名当场报错；`for_inference=True` 自动关掉预训练权重下载 |
 | `list_models()` / `get_model_info(name)` | 列出全部 / 按名字取登记信息（查不到时把可选名字一起报出来） |
 
-> 当前 `MODEL_REGISTRY` 里**还没有具体网络**——讲义这一版只给到注册表，LeNet / VGG / ResNet 等
-> 网络实现待下一版讲义。新网络放进 `src/steel/models/` 后，记得在 `models/__init__.py` 里 import 一次，
-> 装饰器才会执行。
+### 自动登记：加一个模型文件就够了
 
-用 `-m`（按模块名运行）而不是 `python src\steel\common\paths.py`：`-m` 把模块当成「包里的模块」，
-导入链正确；直接跑文件会报 `attempted relative import with no known parent package`。
+`models/__init__.py` 被 import 时会调用 `_auto_import()`：扫描本文件夹下所有不以 `_` 开头、
+也不在 `_NOT_MODELS`（目前只有 `registry`）里的模块，逐个 `import`。模块一被导入，里面的
+`@register_model` 就执行，模型自动进入花名册——**新网络不用再改 `__init__.py`**。
+
+```powershell
+.\scripts\py.cmd -m steel.models                            # 花名册：输入要求/参数量/大小/lr/batch，逐个造一次喂假图
+.\scripts\py.cmd -m steel.models --bench                    # 再测每个模型 CPU 单张推理耗时
+.\scripts\py.cmd -m steel.models lenet5 steelnet --bench    # 只看指定的几个
+```
+
+`models/__main__.py` 就是 `-m steel.models` 的入口：它逐个 `build_model(..., for_inference=True)`
+（不下载预训练权重）、喂 2 张全黑假图、断言输出是 `[2, 6]`——所以「列出来」本身就是一次可用性检查。
+
+当前已注册 **14 个**：自己写的 3 个 + torchvision 家族的 11 个（讲义说的「七个文件、十一个名字」）。
+
+**从零训练（1 通道，`dataset` 归一化）**
+
+| 名字 | 声明（尺寸 / lr / batch） | 参数量 | 结构要点 |
+|---|---|---|---|
+| `lenet5` | 64 / 1e-3 / 64 | 61,366 | 两层 5×5 卷积 + 池化 → 自适应池化 5×5 → 400-120-84-6 |
+| `simple_cnn` | 200 / 1e-3 / 32 | 23,686 | 三层 3×3 卷积（16/32/64）→ 全局平均池化 → 64→6 |
+| `steelnet` | 200 / 1e-3 / 32 | 98,166 | 4 个「卷积+BN+ReLU+池化」块（16/32/64/128）→ 全局平均池化 → Dropout(0.3) → 128→6 |
+
+**torchvision 经典网络（3 通道 224²、`imagenet` 归一化、lr 1e-4，都换掉最后的分类头）**
+
+| 名字 | 参数量 | 文件 | 换哪一层 |
+|---|---|---|---|
+| `alexnet` | 57.0M | [alexnet.py](src/steel/models/alexnet.py) | `classifier[-1]` |
+| `vgg11_bn` / `vgg16` / `vgg16_bn` | 128.8M / 134.3M / 134.3M | [vgg.py](src/steel/models/vgg.py) | `classifier[-1]`，batch 16 |
+| `googlenet` | 5.6M | [googlenet.py](src/steel/models/googlenet.py) | `model.fc`；随机初始化时 `aux_logits=False` |
+| `resnet18` / `resnet34` / `resnet50` | 11.2M / 21.3M / 23.5M | [resnet.py](src/steel/models/resnet.py) | `model.fc`（resnet50 batch 16） |
+| `densenet121` | 7.0M | [densenet.py](src/steel/models/densenet.py) | `model.classifier` |
+| `mobilenet_v2` | 2.2M | [mobilenet.py](src/steel/models/mobilenet.py) | `classifier[-1]`，batch 64 |
+| `efficientnet_b0` | 4.0M | [efficientnet.py](src/steel/models/efficientnet.py) | `classifier[-1]` |
+
+> 参数量是按 **6 类** 输出统计的（换成 1000 类会略大）。所有 torchvision 模型都支持
+> `pretrained`（是否加载 ImageNet 权重）与 `freeze`（冻结主干、只训分类头）两个可选参数。
+
+本机 CPU 实测（`--bench`）：`lenet5` 0.9 ms/张、`steelnet` 2.2 ms/张、`simple_cnn` 2.4 ms/张。
+
+预训练网络共用的小工具在 **`models/_torchvision.py`**（下划线开头，自动扫描会跳过）：
+`load_torchvision(arch, pretrained)` 取网络并在**下载失败时降级为随机初始化**（断网也不会崩）、
+`freeze_all(model)` 冻结主干、`check_freeze()` 对「冻结随机初始化的主干」发警告。
+所有 ImageNet 模型统一登记成 `in_channels=3, input_size=224, norm="imagenet"`，微调学习率 `1e-4`。
 
 ### 项目根目录怎么定位
 
@@ -341,7 +394,7 @@ model = build_model("resnet18", 6, freeze=True)
 | 讲义示例环境是 torch 2.15.0 / numpy 2.5.5 / pillow 13.0.0 | 本机实际 torch 2.14.0 / numpy 2.5.3 / pillow 11.3.0，`dependencies` 与本机一致 | 声明即事实，否则体检的校验没有意义 |
 | 删掉 `[project.scripts]` 两行 | 同样没有该段 | 与讲义一致 |
 | 数据解压到 `data/raw/`，用 `NEU_RAW_DIR = RAW_DIR / 'NEU-CLS'` | 完全一致：`data/raw/NEU-CLS/` | 与讲义一致 |
-| 讲义第 7 章标题是「模型注册表与经典网络」，正文只给到 `registry.py` | 只补 `models/registry.py`，不自行发明网络结构 | 讲义未给的实现不擅自补，等下一版 |
+| 讲义第 22 章「经典网络的家族」列出了 googlenet / resnet / densenet / mobilenet / efficientnet 五个文件名，但正文没给代码 | 按 torchvision 标准写法补齐，凑成讲义说的「七个文件、十一个名字」 | 讲义未给的实现由本项目补，风格与 alexnet/vgg 保持一致 |
 
 ---
 
