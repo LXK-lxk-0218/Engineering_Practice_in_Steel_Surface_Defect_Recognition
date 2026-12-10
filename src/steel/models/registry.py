@@ -29,7 +29,7 @@ import re
 # dataclasses：用来快速定义一个数据类，存放模型登记信息
 from dataclasses import dataclass
 # typing：类型注解，方便阅读、IDE 提示
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 # 获取日志对象
 logger = logging.getLogger(__name__)
@@ -64,6 +64,11 @@ class ModelInfo:
     batch_size: int
 
     @property
+    def mean_std(self) -> str:
+        """归一化方案（新版讲义叫 mean_std，含义与 norm 完全相同）。"""
+        return self.norm
+
+    @property
     def options(self) -> dict[str, Any]:
         """建模函数除 num_classes 以外的参数及默认值，例如 {"pretrained": True, "freeze": False}。"""
         # 获取建模函数的参数列表
@@ -75,18 +80,26 @@ class ModelInfo:
 # 花名册本体：字典，key 是模型名字，value 是上面的 ModelInfo
 MODEL_REGISTRY: dict[str, ModelInfo] = {}
 
+# 已注册模型名的集合：给“只读遍历 / 快速判断某个名字有没有登记过”用。
+# 由 register_model 负责维护，外部不要手动增删（否则会和 MODEL_REGISTRY 对不上）。
+MODEL_REGISTRY_NAMES: set[str] = set()
+
 
 def register_model(name: str, *, in_channels: int = 1, input_size: int = 200,
-                   norm: str = "dataset", lr: float = 1e-3, batch_size: int = 32):
+                   norm: str = "dataset", mean_std: Optional[str] = None,
+                   lr: float = 1e-3, batch_size: int = 32):
     """装饰器：把一个建模函数登记到 MODEL_REGISTRY。
 
-        @register_model("resnet18", in_channels=3, input_size=224, norm="imagenet", lr=1e-4)
+        @register_model("resnet18", in_channels=3, input_size=224, mean_std="imagenet", lr=1e-4)
         def build_resnet18(num_classes: int = 6, pretrained: bool = True, freeze: bool = False):
             \"\"\"一句话说明\"\"\"
             return ...
 
     所有检查都在“登记时”做，写错了程序一启动就报，而不是训练到一半才发现。
     """
+    # 归一化方案：norm 是旧叫法，mean_std 是新版讲义的叫法，两个都收，统一存进 norm
+    if mean_std is not None:
+        norm = mean_std
     # 校验模型名称是否符合命名规则
     if not _NAME_RULE.fullmatch(name):
         raise ValueError(f"模型名不合法: {name!r}（要求小写字母开头，只含小写字母、数字、下划线）")
@@ -95,7 +108,8 @@ def register_model(name: str, *, in_channels: int = 1, input_size: int = 200,
         raise ValueError(f"模型 {name} 的 in_channels 只能是 1 或 3，收到 {in_channels}")
     # 归一化方式必须是预设两种之一
     if norm not in NORMS:
-        raise ValueError(f"模型 {name} 的 norm 只能是 {NORMS} 之一，收到 {norm!r}")
+        raise ValueError(f"模型 {name} 的归一化方式（norm / mean_std）只能是 {NORMS} 之一，"
+                         f"收到 {norm!r}")
     # 如果使用 imagenet 归一化，必须是 3 通道图片
     if norm == "imagenet" and in_channels != 3:
         raise ValueError(f"模型 {name}：用 ImageNet 归一化就必须是 3 通道输入")
@@ -131,6 +145,8 @@ def register_model(name: str, *, in_channels: int = 1, input_size: int = 200,
             lr=lr,
             batch_size=batch_size,
         )
+        # 名字集合与字典同步登记
+        MODEL_REGISTRY_NAMES.add(name)
         # 输出调试日志：注册成功
         logger.debug(f"已注册模型：{name} {builder.__module__}")
         # 返回原函数，不破坏原有函数
@@ -142,8 +158,8 @@ def register_model(name: str, *, in_channels: int = 1, input_size: int = 200,
 
 def list_models() -> list[str]:
     """所有已注册的模型名，排好序（打印、报错时顺序稳定）。"""
-    # 取出注册表 key，排序后返回
-    return sorted(MODEL_REGISTRY)
+    # 从名字集合取，排序后返回
+    return sorted(MODEL_REGISTRY_NAMES)
 
 
 def get_model_info(name: str) -> ModelInfo:
