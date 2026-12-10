@@ -213,12 +213,18 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 │  └─ install_gpu_torch.ps1        升级 GPU 版 torch 并自检
 └─ src/
    └─ steel/                       项目包（零件），全项目统一 from steel.xxx import …
-      ├─ __init__.py               __version__ = "1.0.0"
-      └─ common/                   公共工具箱：路径、命名、日志
+      ├─ __init__.py               __version__ = "1.1.0"
+      ├─ common/                   公共工具箱：路径、命名、日志、性能、落盘、运行目录
+      │  ├─ __init__.py
+      │  ├─ paths.py               所有路径的唯一来源
+      │  ├─ naming.py              运行编号 / 名字主干
+      │  ├─ logger.py              彩色控制台 + 完整文件日志
+      │  ├─ perf.py                计时 / 分段占比表 / FPS / 显存峰值
+      │  ├─ recorder.py            csv / json 落盘
+      │  └─ run_dir.py             一次运行 = 名字 + 产物目录 + 日志
+      └─ models/                   网络结构（零件），一种网络一个文件
          ├─ __init__.py
-         ├─ paths.py               所有路径的唯一来源
-         ├─ naming.py              运行编号 / 名字主干
-         └─ logger.py              彩色控制台 + 完整文件日志
+         └─ registry.py            模型注册表（花名册），暂未注册具体网络
 ```
 
 ---
@@ -237,19 +243,54 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 `src/steel/` 按职责分子包，用到哪个建哪个（`models/`、`data/`、`engine/`、`infer/` 以后按需再加）。
 项目内一律写**绝对导入** `from steel.common.paths import ROOT`，不写相对导入。
 
-### common 工具箱（讲义第 3~4 章）
+### common 工具箱（讲义第 3~5 章，已定稿 6 个文件）
 
 | 模块 | 职责 | 关键内容 |
 |---|---|---|
 | `paths.py` | 所有路径的唯一来源 | `ROOT`、`DATA_DIR`、`RAW_DIR`、`NEU_RAW_DIR`、`PROCESSED_DIR`、`RUNS_DIR`、`LOGGING_DIR`；`ensure_dirs()`、`rel()` |
-| `naming.py` | 给每次运行起名字 | `new_run_id()` → `20261209-171936`；`run_stem()` → `train-20261209-171936-neu-cls-steelnet` |
+| `naming.py` | 给每次运行起名字 | `new_run_id()` → `20261210-110820`；`run_stem()` → `train-20261210-110820-neu-cls-steelnet` |
 | `logger.py` | 日志系统 | `get_logger()`：控制台彩色（colorlog）+ 文件完整格式（含 `logger名`、`文件名:行号`、`函数名`），日志与 `runs/` 产物**同名** |
+| `perf.py` | 性能记录 | `Timer`（with/装饰器双用）、`StageTimer`（分段累计 + 占比表 + GPU `sync`）、`FPSMeter`、`gpu_memory_mb`；中文表格按“汉字占 2 格”对齐 |
+| `recorder.py` | 数字落盘 | `CSVRecorder`（每行立刻写盘、`utf-8-sig` 让 Excel 不乱码）、`save_json`/`load_json`（`ensure_ascii=False` 中文可读） |
+| `run_dir.py` | 一次运行的起点 | `start_run("train", model=...)` → `(Run, logger)`；产物 `runs/<阶段>/<名字>/`、日志 `logs/<阶段>/<名字>.log` 同名；同秒启动自动 `-2/-3` 防撞 |
 
 ```powershell
-.\scripts\py.cmd -m steel.common.paths    # 项目根目录 + 各级路径（会建好 data/processed、runs、logs）
-.\scripts\py.cmd -m steel.common.naming   # 运行编号 / 名字主干
-.\scripts\py.cmd -m steel.common.logger   # 写一份 logs/log_test/*.log 并打印
+.\scripts\py.cmd -m steel.common.paths     # 项目根目录 + 各级路径（会建好 data/processed、runs、logs）
+.\scripts\py.cmd -m steel.common.naming    # 运行编号 / 名字主干
+.\scripts\py.cmd -m steel.common.logger    # 写 logs/log_test/*.log 并打印；第二次调用会换新文件
+.\scripts\py.cmd -m steel.common.perf      # 计时、分段占比表、FPS、显存峰值（约 6 秒）
+.\scripts\py.cmd -m steel.common.recorder  # 写 runs/_selftest/demo.csv 与 summary.json
+.\scripts\py.cmd -m steel.common.run_dir   # 写 runs/selftest/<名字>/hello.txt 与同名日志
 ```
+
+> 自检会在 `logs/` 下留 `log_test`、`perf_test`、`selftest`，在 `runs/` 下留 `selftest`、`_selftest`，
+> 都是可随时删除的产物（已被 `.gitignore` 排除）。
+
+### models：模型注册表（讲义第 7 章）
+
+`registry.py` 是一本「花名册」：键是模型名，值是该模型的**建模函数 + 它对输入的要求**。
+
+```python
+# 模型文件里：登记时声明它要什么样的输入
+@register_model("resnet18", in_channels=3, input_size=224, norm="imagenet", lr=1e-4)
+def build_resnet18(num_classes=6, pretrained=True, freeze=False):
+    """一句话说明"""
+    ...
+
+# 用模型的地方：按名字查表，不用 if/elif
+model = build_model("resnet18", 6, freeze=True)
+```
+
+| 能力 | 说明 |
+|---|---|
+| 登记的声明 | `in_channels`（1 灰度 / 3 彩色）、`input_size`、`norm`（`dataset` / `imagenet`）、`lr`、`batch_size` |
+| 登记时校验（写错启动就报） | 名字格式、通道只能 1/3、`norm` 只能两种、ImageNet 归一化必须 3 通道、尺寸 32~1024、`lr>0`、`batch_size≥1`、重名冲突、建模函数必须有 `num_classes` 参数 |
+| `build_model(name, num_classes, for_inference=False, **options)` | 可选参数来自建模函数签名（如 `pretrained`、`freeze`），写错参数名当场报错；`for_inference=True` 自动关掉预训练权重下载 |
+| `list_models()` / `get_model_info(name)` | 列出全部 / 按名字取登记信息（查不到时把可选名字一起报出来） |
+
+> 当前 `MODEL_REGISTRY` 里**还没有具体网络**——讲义这一版只给到注册表，LeNet / VGG / ResNet 等
+> 网络实现待下一版讲义。新网络放进 `src/steel/models/` 后，记得在 `models/__init__.py` 里 import 一次，
+> 装饰器才会执行。
 
 用 `-m`（按模块名运行）而不是 `python src\steel\common\paths.py`：`-m` 把模块当成「包里的模块」，
 导入链正确；直接跑文件会报 `attempted relative import with no known parent package`。
@@ -300,6 +341,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 | 讲义示例环境是 torch 2.15.0 / numpy 2.5.5 / pillow 13.0.0 | 本机实际 torch 2.14.0 / numpy 2.5.3 / pillow 11.3.0，`dependencies` 与本机一致 | 声明即事实，否则体检的校验没有意义 |
 | 删掉 `[project.scripts]` 两行 | 同样没有该段 | 与讲义一致 |
 | 数据解压到 `data/raw/`，用 `NEU_RAW_DIR = RAW_DIR / 'NEU-CLS'` | 完全一致：`data/raw/NEU-CLS/` | 与讲义一致 |
+| 讲义第 7 章标题是「模型注册表与经典网络」，正文只给到 `registry.py` | 只补 `models/registry.py`，不自行发明网络结构 | 讲义未给的实现不擅自补，等下一版 |
 
 ---
 
