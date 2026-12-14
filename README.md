@@ -201,6 +201,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 ├─ requirements.txt                精确版本依赖清单（含 GPU 版 torch + CUDA 源）
 ├─ steel-defect.workspace          项目根目录标记（paths.py 靠它定位根，删了就找不到根）
 ├─ check_env.py                    讲义版自检（库清单 + steel 来源），根目录的“开关”
+├─ prepare_data.py                 数据准备入口（扫描/校验/划分，整个项目只跑一次）
 ├─ data/                           原始数据集，不进 Git
 │  ├─ raw/NEU-CLS/                 1800 张 bmp + Thumbs.db（只读）
 │  └─ processed/                   划分结果、统计量（可随时删掉重新生成）
@@ -213,7 +214,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 │  └─ install_gpu_torch.ps1        升级 GPU 版 torch 并自检
 └─ src/
    └─ steel/                       项目包（零件），全项目统一 from steel.xxx import …
-      ├─ __init__.py               __version__ = "1.3.0"
+      ├─ __init__.py               __version__ = "1.4.0"
       ├─ common/                   公共工具箱：路径、命名、日志、性能、落盘、运行目录
       │  ├─ __init__.py
       │  ├─ paths.py               所有路径的唯一来源
@@ -222,10 +223,14 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
       │  ├─ perf.py                计时 / 分段占比表 / FPS / 显存峰值
       │  ├─ recorder.py            csv / json 落盘
       │  └─ run_dir.py             一次运行 = 名字 + 产物目录 + 日志
-      ├─ data/                     数据：类别表 + 准备流程
+      ├─ data/                     数据：类别表 + 准备 + 读取
       │  ├─ __init__.py
       │  ├─ neu.py                 类别表（全项目唯一一份）
-      │  └─ prepare.py             扫描 → 校验 → 分层划分 → mean/std → 写 csv/json
+      │  ├─ prepare.py             扫描 → 校验 → 分层划分 → mean/std → 写 csv/json
+      │  └─ dataset.py             读 csv/stats → 按模型声明做变换 → DataLoader
+      ├─ engine/                   训练引擎
+      │  ├─ __init__.py
+      │  └─ env.py                 选设备 / 固定随机种子
       └─ models/                   网络结构（零件），一种网络一个文件，放进来自动登记
          ├─ __init__.py            自动扫描本目录并 import，触发 @register_model
          ├─ __main__.py            -m steel.models 的入口：打印花名册 + 前向自检 / --bench
@@ -358,11 +363,41 @@ model = build_model("resnet18", 6, freeze=True)
 |---|---|
 | `neu.py` | **类别表，全项目唯一一份**：`CLASSES = ["Cr","In","Pa","PS","RS","Sc"]`（列表顺序即编号 0~5）、`CLASS_ZH` 中文名、`NUM_CLASSES`、`IMAGE_SIZE = 200` |
 | `prepare.py` | 扫描 → 逐张校验 → 分层划分 → 只用训练集算 mean/std → 写文件，**整个项目只跑一次** |
+| `dataset.py` | 读 csv/stats → 按模型声明生成预处理配置 → 两套 transform（训练带增强 / 评估不带）→ `NEUDataset` + `build_loaders` |
 | `__init__.py` | 包说明 |
 
 ```powershell
-.\scripts\py.cmd -m steel.data.prepare     # 自检：只扫描、不写文件，先确认数据放对了
+.\scripts\py.cmd prepare_data.py                  # 正式跑一次：扫描/校验/划分，产物写 data/processed/
+.\scripts\py.cmd prepare_data.py --seed 0         # 换一种划分（换了以后旧模型不能和新划分比）
+.\scripts\py.cmd -m steel.data.prepare            # 自检：只扫描、不写文件
+.\scripts\py.cmd -m steel.data.dataset            # 自检：分别按 lenet5 / resnet18 的声明取一批数据
 ```
+
+`prepare_data.py` 是项目第一个「开关」：读参数 → `start_run("prepare")` 起名字/建目录/装日志 →
+调用 `prepare()` → 把摘要写进 `runs/prepare/<运行名>/prepare_report.json`。**入口只负责组装，逻辑都在包里。**
+
+`dataset.py` 的「三处工程化改动」：
+
+1. **不再自己划分**：直接读 `data/processed/` 的 `train/val/test.csv` 与 `stats.json`；
+2. **输入听模型的**：通道数、尺寸、均值方差都来自模型登记信息（`get_model_info`）——
+   `lenet5` 得到 `(8,1,64,64)`、`resnet18` 得到 `(8,3,224,224)`，数据代码一行不改；
+3. **预处理参数打包**：`make_preprocess()` 产出
+   `{in_channels, image_size, norm, mean, std, fill}`，训练时随模型包一起保存，评估/预测原样取用，
+   保证「训练时怎么处理、推理时就怎么处理」。
+
+训练增强（仅训练集）：水平翻转 + 垂直翻转 + ±10° 旋转（空白用平均灰度填）+ 亮度/对比度 ±20% +
+`RandomErasing(p=0.25)`；评估/测试只用 Resize/Normalize，无任何随机操作。
+
+### engine：训练引擎（讲义第 9 章 · 29）
+
+| 文件 | 职责 |
+|---|---|
+| `env.py` | `pick_device()`（`cuda` / `mps` / `cpu` 自动选择）、`describe_device()`（日志里写清用的哪块卡）、`set_seed()`（Python/NumPy/PyTorch/CUDA 一次性固定） |
+
+`loops.py`（训练/评估/预测循环）、`checkpoint.py`（`best.pt` 存读）、`plots.py`（训练曲线）
+讲义只有标题、尚未给出代码，等下一版再补。
+
+本机实测：`pick_device()` → `cuda (NVIDIA GeForce RTX 4060 Laptop GPU)`；`set_seed(123)` 两次抽样结果完全一致。
 
 `prepare()` 的产物全部落在 `data/processed/`（`data/` 不进 Git）：
 
@@ -434,6 +469,7 @@ train集: 共 1260张（每类 210）   val集: 共 270张（每类 45）   test
 | 数据解压到 `data/raw/`，用 `NEU_RAW_DIR = RAW_DIR / 'NEU-CLS'` | 完全一致：`data/raw/NEU-CLS/` | 与讲义一致 |
 | 讲义第 22 章「经典网络的家族」列出了 googlenet / resnet / densenet / mobilenet / efficientnet 五个文件名，但正文没给代码 | 按 torchvision 标准写法补齐，凑成讲义说的「七个文件、十一个名字」 | 讲义未给的实现由本项目补，风格与 alexnet/vgg 保持一致 |
 | 讲义的 `.gitignore` 用 `data/` 忽略原始数据 | 改成 `/data/`（锚定项目根） | 不加 `/` 会把源码包 `src/steel/data/` 一起忽略，数据模块根本提交不上去（讲义那条也有同样的坑） |
+| 讲义 `dataset.py` 的 `build_loaders` 写死 `in_channels=3` | 改成 `in_channels=pre['in_channels']` | 与「输入听模型的」设计目标一致：lenet5 得到 1 通道、resnet18 得到 3 通道（讲义自检输出里 lenet5 是 3 通道，是硬编码导致的） |
 
 ---
 
