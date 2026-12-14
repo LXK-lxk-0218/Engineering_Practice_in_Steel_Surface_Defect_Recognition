@@ -213,7 +213,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 │  └─ install_gpu_torch.ps1        升级 GPU 版 torch 并自检
 └─ src/
    └─ steel/                       项目包（零件），全项目统一 from steel.xxx import …
-      ├─ __init__.py               __version__ = "1.1.0"
+      ├─ __init__.py               __version__ = "1.3.0"
       ├─ common/                   公共工具箱：路径、命名、日志、性能、落盘、运行目录
       │  ├─ __init__.py
       │  ├─ paths.py               所有路径的唯一来源
@@ -222,6 +222,10 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
       │  ├─ perf.py                计时 / 分段占比表 / FPS / 显存峰值
       │  ├─ recorder.py            csv / json 落盘
       │  └─ run_dir.py             一次运行 = 名字 + 产物目录 + 日志
+      ├─ data/                     数据：类别表 + 准备流程
+      │  ├─ __init__.py
+      │  ├─ neu.py                 类别表（全项目唯一一份）
+      │  └─ prepare.py             扫描 → 校验 → 分层划分 → mean/std → 写 csv/json
       └─ models/                   网络结构（零件），一种网络一个文件，放进来自动登记
          ├─ __init__.py            自动扫描本目录并 import，触发 @register_model
          ├─ __main__.py            -m steel.models 的入口：打印花名册 + 前向自检 / --bench
@@ -334,8 +338,8 @@ model = build_model("resnet18", 6, freeze=True)
 | `vgg11_bn` / `vgg16` / `vgg16_bn` | 128.8M / 134.3M / 134.3M | [vgg.py](src/steel/models/vgg.py) | `classifier[-1]`，batch 16 |
 | `googlenet` | 5.6M | [googlenet.py](src/steel/models/googlenet.py) | `model.fc`；随机初始化时 `aux_logits=False` |
 | `resnet18` / `resnet34` / `resnet50` | 11.2M / 21.3M / 23.5M | [resnet.py](src/steel/models/resnet.py) | `model.fc`（resnet50 batch 16） |
-| `densenet121` | 7.0M | [densenet.py](src/steel/models/densenet.py) | `model.classifier` |
-| `mobilenet_v2` | 2.2M | [mobilenet.py](src/steel/models/mobilenet.py) | `classifier[-1]`，batch 64 |
+| `densenet121` | 7.0M | [densenet.py](src/steel/models/densenet.py) | `model.classifier`，batch 16 |
+| `mobilenet_v3_small` | 1.5M | [mobilenet.py](src/steel/models/mobilenet.py) | `classifier[-1]`，权重约 10 MB |
 | `efficientnet_b0` | 4.0M | [efficientnet.py](src/steel/models/efficientnet.py) | `classifier[-1]` |
 
 > 参数量是按 **6 类** 输出统计的（换成 1000 类会略大）。所有 torchvision 模型都支持
@@ -347,6 +351,40 @@ model = build_model("resnet18", 6, freeze=True)
 `load_torchvision(arch, pretrained)` 取网络并在**下载失败时降级为随机初始化**（断网也不会崩）、
 `freeze_all(model)` 冻结主干、`check_freeze()` 对「冻结随机初始化的主干」发警告。
 所有 ImageNet 模型统一登记成 `in_channels=3, input_size=224, norm="imagenet"`，微调学习率 `1e-4`。
+
+### data：数据准备（讲义第 8 / 25 / 26 章）
+
+| 文件 | 职责 |
+|---|---|
+| `neu.py` | **类别表，全项目唯一一份**：`CLASSES = ["Cr","In","Pa","PS","RS","Sc"]`（列表顺序即编号 0~5）、`CLASS_ZH` 中文名、`NUM_CLASSES`、`IMAGE_SIZE = 200` |
+| `prepare.py` | 扫描 → 逐张校验 → 分层划分 → 只用训练集算 mean/std → 写文件，**整个项目只跑一次** |
+| `__init__.py` | 包说明 |
+
+```powershell
+.\scripts\py.cmd -m steel.data.prepare     # 自检：只扫描、不写文件，先确认数据放对了
+```
+
+`prepare()` 的产物全部落在 `data/processed/`（`data/` 不进 Git）：
+
+| 文件 | 内容 |
+|---|---|
+| `train.csv` / `val.csv` / `test.csv` | 三列 `path,label,code`；`path` 相对项目根，换机器也能用 |
+| `stats.json` | 训练集 `mean`/`std`、`seed`、`image_size`、`classes`、三份 `sizes`、每份 `fingerprint`、总 `split_id` |
+
+本机实测（seed=42，7:1.5:1.5 分层）：
+
+```text
+扫描结果: 共 1800张 | Cr(龟裂)=300 In(夹杂)=300 Pa(斑块)=300 PS(麻点)=300 RS(压入氧化皮)=300 Sc(划痕)=300
+读图检查：正常 1800 张，坏图 0 张
+train集: 共 1260张（每类 210）   val集: 共 270张（每类 45）   test集: 共 270张（每类 45）
+均值 0.5014  标准差 0.2126  划分指纹 349fd0d9b468
+```
+
+设计要点（也是讲义强调的三件事）：
+
+- **先校验再划分**：`Thumbs.db` 在扫描阶段就被跳过并记日志；坏图在 `check_images` 里剔除；每类张数不等会警告——问题在这一步暴露，而不是训练到一半崩掉。
+- **划分落盘**：以后所有模型都读同一份 csv，对比才公平；`fingerprint`/`split_id` 可以机械地判断「训练时的划分」和「评估时的划分」是不是同一份。
+- **只用训练集算 mean/std**（`compute_mean_std(parts[0])`），验证集/测试集不参与，避免信息泄漏。
 
 ### 项目根目录怎么定位
 
@@ -395,6 +433,7 @@ model = build_model("resnet18", 6, freeze=True)
 | 删掉 `[project.scripts]` 两行 | 同样没有该段 | 与讲义一致 |
 | 数据解压到 `data/raw/`，用 `NEU_RAW_DIR = RAW_DIR / 'NEU-CLS'` | 完全一致：`data/raw/NEU-CLS/` | 与讲义一致 |
 | 讲义第 22 章「经典网络的家族」列出了 googlenet / resnet / densenet / mobilenet / efficientnet 五个文件名，但正文没给代码 | 按 torchvision 标准写法补齐，凑成讲义说的「七个文件、十一个名字」 | 讲义未给的实现由本项目补，风格与 alexnet/vgg 保持一致 |
+| 讲义的 `.gitignore` 用 `data/` 忽略原始数据 | 改成 `/data/`（锚定项目根） | 不加 `/` 会把源码包 `src/steel/data/` 一起忽略，数据模块根本提交不上去（讲义那条也有同样的坑） |
 
 ---
 
