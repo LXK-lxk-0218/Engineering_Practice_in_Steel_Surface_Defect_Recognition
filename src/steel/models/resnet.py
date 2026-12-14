@@ -28,7 +28,7 @@ def _build(arch: str, num_classes: int, pretrained: bool, freeze: bool) -> nn.Mo
                 lr=1e-4, batch_size=32)
 def build_resnet18(num_classes: int = 6, pretrained: bool = True,
                    freeze: bool = False) -> nn.Module:
-    """ResNet-18：最轻的残差网络，CPU 上也训得动"""
+    """ResNet-18（2015，残差连接），权重约 45 MB"""
     return _build("resnet18", num_classes, pretrained, freeze)
 
 
@@ -36,7 +36,7 @@ def build_resnet18(num_classes: int = 6, pretrained: bool = True,
                 lr=1e-4, batch_size=32)
 def build_resnet34(num_classes: int = 6, pretrained: bool = True,
                    freeze: bool = False) -> nn.Module:
-    """ResNet-34：18 层的加深版，参数量约 2 倍"""
+    """ResNet-34（2015），权重约 83 MB"""
     return _build("resnet34", num_classes, pretrained, freeze)
 
 
@@ -44,5 +44,5 @@ def build_resnet34(num_classes: int = 6, pretrained: bool = True,
                 lr=1e-4, batch_size=16)
 def build_resnet50(num_classes: int = 6, pretrained: bool = True,
                    freeze: bool = False) -> nn.Module:
-    """ResNet-50：瓶颈结构，精度更高、计算量约 resnet18 的 3 倍"""
+    """ResNet-50（2015，瓶颈结构），权重约 98 MB"""
     return _build("resnet50", num_classes, pretrained, freeze)

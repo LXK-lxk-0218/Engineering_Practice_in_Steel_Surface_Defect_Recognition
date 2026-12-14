@@ -15,7 +15,7 @@ from steel.models.registry import register_model
                 lr=1e-4, batch_size=32)
 def build_efficientnet_b0(num_classes: int = 6, pretrained: bool = True,
                          freeze: bool = False) -> nn.Module:
-    """EfficientNet-B0：5.3M 参数，精度与参数量的性价比最高"""
+    """EfficientNet-B0（2019，复合缩放），权重约 21 MB"""
     # 冻结了随机初始化的主干？写警告提醒
     check_freeze("efficientnet_b0", pretrained, freeze)
     model = load_torchvision("efficientnet_b0", pretrained)

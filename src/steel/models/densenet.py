@@ -12,10 +12,10 @@ from steel.models.registry import register_model
 
 
 @register_model("densenet121", in_channels=3, input_size=224, norm="imagenet",
-                lr=1e-4, batch_size=32)
+                lr=1e-4, batch_size=16)
 def build_densenet121(num_classes: int = 6, pretrained: bool = True,
                       freeze: bool = False) -> nn.Module:
-    """DenseNet-121：参数少、特征复用充分，适合小数据集"""
+    """DenseNet-121（2017，密集连接），权重约 31 MB"""
     # 冻结了随机初始化的主干？写警告提醒
     check_freeze("densenet121", pretrained, freeze)
     model = load_torchvision("densenet121", pretrained)

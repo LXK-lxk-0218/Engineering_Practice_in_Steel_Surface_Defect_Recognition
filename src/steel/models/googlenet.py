@@ -17,7 +17,7 @@ from steel.models.registry import register_model
                 lr=1e-4, batch_size=32)
 def build_googlenet(num_classes: int = 6, pretrained: bool = True,
                     freeze: bool = False) -> nn.Module:
-    """GoogLeNet（Inception v1）：22 层深，参数量只有 VGG 的十分之一"""
+    """GoogLeNet / Inception v1（2014），权重约 50 MB"""
     # 冻结了随机初始化的主干？写警告提醒
     check_freeze("googlenet", pretrained, freeze)
     # aux_logits=False、init_weights=False 只在“随机初始化”那条路径上生效
