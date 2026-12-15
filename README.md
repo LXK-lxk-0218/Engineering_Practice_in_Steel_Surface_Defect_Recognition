@@ -1,7 +1,7 @@
 # steel-defect · 钢材表面缺陷识别（工程化版）
 
 东北大学 NEU-CLS 钢材表面缺陷数据集的图像分类工程实践。
-章节顺序参照讲义《钢材表面缺陷识别工程实战》，但环境方案按本项目约定调整（见 [与讲义的差异](#7-与讲义的差异)）。
+章节顺序参照讲义《钢材表面缺陷识别工程实战》，但环境方案按本项目约定调整（见 [与讲义的差异](#8-与讲义的差异)）。
 
 ---
 
@@ -202,6 +202,8 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 ├─ steel-defect.workspace          项目根目录标记（paths.py 靠它定位根，删了就找不到根）
 ├─ check_env.py                    讲义版自检（库清单 + steel 来源），根目录的“开关”
 ├─ prepare_data.py                 数据准备入口（扫描/校验/划分，整个项目只跑一次）
+├─ train.py                        训练入口（一次训练 = 一个目录 + 日志 + 模型包）
+├─ evaluate.py                     评估入口（只认 best.pt，在测试集上出报告与图）
 ├─ data/                           原始数据集，不进 Git
 │  ├─ raw/NEU-CLS/                 1800 张 bmp + Thumbs.db（只读）
 │  └─ processed/                   划分结果、统计量（可随时删掉重新生成）
@@ -214,7 +216,7 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
 │  └─ install_gpu_torch.ps1        升级 GPU 版 torch 并自检
 └─ src/
    └─ steel/                       项目包（零件），全项目统一 from steel.xxx import …
-      ├─ __init__.py               __version__ = "1.4.0"
+      ├─ __init__.py               __version__ = "1.5.0"
       ├─ common/                   公共工具箱：路径、命名、日志、性能、落盘、运行目录
       │  ├─ __init__.py
       │  ├─ paths.py               所有路径的唯一来源
@@ -230,7 +232,10 @@ Engineering_Practice_in_Steel_Surface_Defect_Recognition/
       │  └─ dataset.py             读 csv/stats → 按模型声明做变换 → DataLoader
       ├─ engine/                   训练引擎
       │  ├─ __init__.py
-      │  └─ env.py                 选设备 / 固定随机种子
+      │  ├─ env.py                 选设备 / 固定随机种子
+      │  ├─ loops.py               训练一轮 / 评估 / 批量预测（含分段计时与混合精度）
+      │  ├─ checkpoint.py          模型包 best.pt 的存读（权重 + 说明书）
+      │  └─ plots.py               训练曲线 / 混淆矩阵
       └─ models/                   网络结构（零件），一种网络一个文件，放进来自动登记
          ├─ __init__.py            自动扫描本目录并 import，触发 @register_model
          ├─ __main__.py            -m steel.models 的入口：打印花名册 + 前向自检 / --bench
@@ -438,7 +443,69 @@ train集: 共 1260张（每类 210）   val集: 共 270张（每类 45）   test
 
 ---
 
-## 6. 使用
+## 6. 训练与评估（讲义第 9 章 · 30–36）
+
+### 三个零件
+
+| 模块 | 职责 |
+|---|---|
+| `engine/loops.py` | `train_one_epoch`（分段计时「取数据 / 搬到设备 / 前向 / 反向+更新」+ 混合精度）、`evaluate`、`predict_all` |
+| `engine/checkpoint.py` | 自描述模型包 `best.pt`：权重 + 模型名 + 建模参数 + 类别表 + 预处理参数 + 训练来历；`weights_only=True` 安全加载 |
+| `engine/plots.py` | `plot_curves`（损失/准确率）、`plot_confusion`（混淆矩阵热力图）；图内文字一律英文（matplotlib 默认字体无中文） |
+
+### 训练：`train.py`
+
+```powershell
+.\scripts\py.cmd train.py --model simple_cnn                 # 用注册表里的推荐 lr/batch
+.\scripts\py.cmd train.py --model resnet18 --epochs 10       # 默认加载 ImageNet 预训练权重
+.\scripts\py.cmd train.py --model vgg16 --freeze --lr 1e-3   # 冻结主干，只训输出层
+.\scripts\py.cmd train.py --model alexnet --no-pretrained    # 从零训练
+.\scripts\py.cmd train.py --model resnet50 --patience 5      # 早停
+```
+
+| 开关 | 作用 |
+|---|---|
+| `--model` | 必填，只能是花名册里的名字（填错会列出可选项） |
+| `--epochs` / `--lr` / `--batch-size` | 不写就用模型注册时的推荐值 |
+| `--pretrained` / `--no-pretrained` | 是否加载 ImageNet 预训练权重（只对 torchvision 模型有效） |
+| `--freeze` | 冻结主干，只训练新换上的分类头 |
+| `--amp` / `--no-amp` | 混合精度；不写时有 NVIDIA 显卡就开 |
+| `--patience` | 验证准确率连续 N 轮没提升就早停；0 = 不停 |
+| `--workers` / `--device` / `--seed` | 读图进程数 / auto·cpu·cuda / 随机种子 |
+
+产物（`runs/train/<运行名>/`）：`args.json`、`metrics.csv`（每轮一行，立刻落盘）、`perf.csv`（分段耗时）、`best.pt`、`curves.png`、`summary.json`。
+
+### 评估：`evaluate.py`
+
+```powershell
+.\scripts\py.cmd evaluate.py                                   # 自动找 runs/train 下最新的 best.pt
+.\scripts\py.cmd evaluate.py --ckpt runs/train/<名字>/best.pt  # 指定某一个
+```
+
+产物（`runs/eval/<运行名>/`）：`report.txt`、`per_class.csv`、`confusion_matrix.png`、
+`predictions.csv`（每张图的真实/预测/概率/对错）、`summary.json`。
+
+**两道防呆**：模型名、通道、尺寸、均值方差全从 `best.pt` 读，不用手写；
+并比对 `split_id`——训练后如果重新 `prepare` 过，日志会警告「测试结果不可信」。
+
+### 首次实测（simple_cnn，3 轮，GPU + 混合精度）
+
+```text
+epoch 1/3 | lr 1.00e-03 | train 1.6517 / 0.2889 | val 1.5528 / 0.4370 | 5.9s  ★ 保存 best.pt
+epoch 2/3 | lr 7.50e-04 | train 1.4456 / 0.4841 | val 1.3876 / 0.5037 | 4.7s  ★ 保存 best.pt
+epoch 3/3 | lr 2.50e-04 | train 1.3169 / 0.5468 | val 1.2975 / 0.6111 | 4.7s  ★ 保存 best.pt
+最好验证准确率 0.6111（第 3 轮），总耗时 15.29 秒
+
+测试集 270 张，推理 660.8 ms，408.6 张/秒
+测试准确率 0.5926 | macro-F1 0.5980
+```
+
+分段耗时（第 1 轮）：**取数据 64.1%**、反向+更新 16.7%、前向 9.6%、验证 9.1%、搬到设备 0.4%
+——瓶颈明显在数据读取（`workers=0`），这正是「先量、再改」的意义。
+
+---
+
+## 7. 使用
 
 `scripts\py.cmd` 启动时已把 `<项目根>\src` 注入 `PYTHONPATH`（等价于讲义里 uv 把包「可编辑安装」进
 `.venv`），所以在任何目录下 `import steel` 与 `-m steel.xxx` 都能找到 `src/` 下这一份：
@@ -454,7 +521,7 @@ train集: 共 1260张（每类 210）   val集: 共 270张（每类 45）   test
 
 ---
 
-## 7. 与讲义的差异
+## 8. 与讲义的差异
 
 | 讲义做法 | 本项目做法 | 原因 |
 |---|---|---|
@@ -470,10 +537,11 @@ train集: 共 1260张（每类 210）   val集: 共 270张（每类 45）   test
 | 讲义第 22 章「经典网络的家族」列出了 googlenet / resnet / densenet / mobilenet / efficientnet 五个文件名，但正文没给代码 | 按 torchvision 标准写法补齐，凑成讲义说的「七个文件、十一个名字」 | 讲义未给的实现由本项目补，风格与 alexnet/vgg 保持一致 |
 | 讲义的 `.gitignore` 用 `data/` 忽略原始数据 | 改成 `/data/`（锚定项目根） | 不加 `/` 会把源码包 `src/steel/data/` 一起忽略，数据模块根本提交不上去（讲义那条也有同样的坑） |
 | 讲义 `dataset.py` 的 `build_loaders` 写死 `in_channels=3` | 改成 `in_channels=pre['in_channels']` | 与「输入听模型的」设计目标一致：lenet5 得到 1 通道、resnet18 得到 3 通道（讲义自检输出里 lenet5 是 3 通道，是硬编码导致的） |
+| 讲义 `find_latest_checkpoint` 用 `split("_")[1]` 取时间（假设运行名用下划线连接） | 改用正则提取 `\d{8}-\d{6}` 再排序 | 本项目 `naming.run_stem` 用中划线连接（`train-20261214-175120-neu-cls-simple_cnn`），按 `_` 切分取不到时间，排序会退化成目录名比较 |
 
 ---
 
-## 8. 什么进 Git，什么不进
+## 9. 什么进 Git，什么不进
 
 判断标准：能不能从别的文件重新生成。
 
